@@ -1,0 +1,30 @@
+name = "reddit_clone_v1"
+version = "1.0.0"
+
+# Fill out these fields if you intend to generate HTML documentation or publish
+# your project to the Hex package manager.
+#
+# description = ""
+# licences = ["Apache-2.0"]
+# repository = { type = "github", user = "", repo = "" }
+# links = [{ title = "Website", href = "" }]
+#
+# For a full reference of all the available options, you can have a look at
+# https://gleam.run/writing-gleam/gleam-toml/.
+
+[erlang]
+# Increase Erlang VM limits for large-scale simulations
+# +P = max processes (default 262144, setting to 2000000)
+# +Q = max ports (default 65536, setting to 1000000)
+# +hms = minimum heap size in words (setting to 512KB)
+# +hmbs = minimum binary virtual heap size (setting to 512KB)
+runtime_arguments = ["+P", "2000000", "+Q", "1000000", "+hms", "512", "+hmbs", "512"]
+
+[dependencies]
+gleam_stdlib = ">= 0.44.0 and < 2.0.0"
+gleam_erlang = ">= 0.34.0 and < 2.0.0"
+gleam_otp = ">= 0.16.0 and < 2.0.0"
+argv = ">= 1.0.2 and < 2.0.0"
+
+[dev-dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"
