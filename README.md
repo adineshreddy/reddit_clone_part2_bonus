@@ -9,6 +9,8 @@ A fully functional Reddit-like social media platform implemented using Gleam's a
 | Dinesh Reddy Ande | 58723541 |
 | Saaketh Balachendil | 86294284 |
 
+# Demo video link: https://youtu.be/Ua3XxFmMgmM
+
 ## Table of Contents
 
 - [Project Overview](#project-overview)
