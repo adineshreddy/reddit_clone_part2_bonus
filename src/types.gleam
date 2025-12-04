@@ -176,6 +176,17 @@ pub type EngineMessage {
   // Statistics
   GetStats(reply: Subject(EngineStats))
 
+  // Search operations
+  SearchUsers(query: String, reply: Subject(List(String)))
+  SearchSubreddits(query: String, reply: Subject(List(#(SubredditId, String))))
+
+  // Additional queries
+  GetUserKarma(user_id: UserId, reply: Subject(Result(Int, String)))
+  GetSubredditMemberCount(
+    subreddit_id: SubredditId,
+    reply: Subject(Result(Int, String)),
+  )
+
   // Shutdown
   Shutdown
 }

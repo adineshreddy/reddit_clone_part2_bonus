@@ -2,3 +2,5 @@
 *.ez
 /build
 erl_crash.dump
+*.py
+generate_report.py

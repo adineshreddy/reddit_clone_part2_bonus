@@ -10,9 +10,10 @@ import types.{
   type Comment, type DirectMessage, type EngineMessage, type EngineState,
   type EngineStats, type Post, type Subreddit, type User, type UserMessage,
   Comment, CreateComment, CreatePost, CreateSubreddit, DirectMessage,
-  EngineState, GetDirectMessages, GetFeed, GetStats, JoinSubreddit,
-  LeaveSubreddit, RegisterUser, SendDirectMessage, SetUserOffline, SetUserOnline,
-  Shutdown, Subreddit, User, VoteComment, VotePost,
+  EngineState, GetDirectMessages, GetFeed, GetStats, GetSubredditMemberCount,
+  GetUserKarma, JoinSubreddit, LeaveSubreddit, RegisterUser, SearchSubreddits,
+  SearchUsers, SendDirectMessage, SetUserOffline, SetUserOnline, Shutdown,
+  Subreddit, User, VoteComment, VotePost,
 }
 
 pub fn start() -> Result(
@@ -200,6 +201,30 @@ fn handle_message(
     GetStats(reply) -> {
       let stats = get_stats(state)
       process.send(reply, stats)
+      actor.continue(state)
+    }
+
+    SearchUsers(query, reply) -> {
+      let results = search_users(state, query)
+      process.send(reply, results)
+      actor.continue(state)
+    }
+
+    SearchSubreddits(query, reply) -> {
+      let results = search_subreddits(state, query)
+      process.send(reply, results)
+      actor.continue(state)
+    }
+
+    GetUserKarma(user_id, reply) -> {
+      let result = get_user_karma(state, user_id)
+      process.send(reply, result)
+      actor.continue(state)
+    }
+
+    GetSubredditMemberCount(subreddit_id, reply) -> {
+      let result = get_subreddit_member_count(state, subreddit_id)
+      process.send(reply, result)
       actor.continue(state)
     }
 
@@ -737,6 +762,48 @@ fn notify_subscribers(
       })
     }
     Error(_) -> Nil
+  }
+}
+
+fn search_users(state: EngineState, query: String) -> List(String) {
+  let lowercase_query = string.lowercase(query)
+  dict.filter(state.users, fn(user_id, _user) {
+    string.contains(string.lowercase(user_id), lowercase_query)
+  })
+  |> dict.keys
+}
+
+fn search_subreddits(
+  state: EngineState,
+  query: String,
+) -> List(#(String, String)) {
+  let lowercase_query = string.lowercase(query)
+  dict.filter(state.subreddits, fn(subreddit_id, subreddit) {
+    string.contains(string.lowercase(subreddit_id), lowercase_query)
+    || string.contains(string.lowercase(subreddit.name), lowercase_query)
+    || string.contains(string.lowercase(subreddit.description), lowercase_query)
+  })
+  |> dict.to_list
+  |> list.map(fn(entry) {
+    let #(id, subreddit) = entry
+    #(id, subreddit.description)
+  })
+}
+
+fn get_user_karma(state: EngineState, user_id: String) -> Result(Int, String) {
+  case dict.get(state.users, user_id) {
+    Ok(user) -> Ok(user.karma)
+    Error(_) -> Error("User not found")
+  }
+}
+
+fn get_subreddit_member_count(
+  state: EngineState,
+  subreddit_id: String,
+) -> Result(Int, String) {
+  case dict.get(state.subreddits, subreddit_id) {
+    Ok(subreddit) -> Ok(list.length(subreddit.members))
+    Error(_) -> Error("Subreddit not found")
   }
 }
 

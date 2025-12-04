@@ -7,9 +7,8 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import types.{
-  type EngineMessage, type User, type UserMessage, CommentAction, CreatePost,
-  CreateSubreddit, GetStats, JoinSubreddit, PerformAction, PostAction,
-  RegisterUser, SendDirectMessage, SendMessageAction, VotePost, VotePostAction,
+  type EngineMessage, type User, type UserMessage, CommentAction, GetStats,
+  PerformAction, PostAction, RegisterUser, SendMessageAction, VotePostAction,
 }
 import user_actor
 
@@ -292,7 +291,7 @@ fn spawn_actors_in_batches(
     False -> {
       let batch = list.take(users, batch_size)
       let rest = list.drop(users, batch_size)
-      
+
       let new_actors =
         batch
         |> list.filter_map(fn(user) {
@@ -302,9 +301,9 @@ fn spawn_actors_in_batches(
           }
         })
         |> dict.from_list
-      
+
       let updated_acc = dict.merge(acc, new_actors)
-      
+
       // No delay - spawn actors as fast as possible for maximum parallelization
       spawn_actors_in_batches(rest, engine, batch_size, updated_acc)
     }
