@@ -26,6 +26,7 @@ pub type User {
     karma: Int,
     subscribed_subreddits: List(SubredditId),
     is_online: Bool,
+    public_key: Option(String),
   )
 }
 
@@ -53,6 +54,8 @@ pub type Post {
     comments: List(CommentId),
     created_at: Int,
     is_repost: Bool,
+    signature: Option(String),
+    signature_verified: Option(Bool),
   )
 }
 
@@ -100,7 +103,11 @@ pub type EngineState {
 // Messages for the Engine Actor
 pub type EngineMessage {
   // User registration
-  RegisterUser(username: String, reply: Subject(Result(User, String)))
+  RegisterUser(
+    username: String,
+    public_key: Option(String),
+    reply: Subject(Result(User, String)),
+  )
 
   // Subreddit operations
   CreateSubreddit(
@@ -127,6 +134,7 @@ pub type EngineMessage {
     title: String,
     content: String,
     is_repost: Bool,
+    signature: Option(String),
     reply: Subject(Result(Post, String)),
   )
 
@@ -186,6 +194,7 @@ pub type EngineMessage {
     subreddit_id: SubredditId,
     reply: Subject(Result(Int, String)),
   )
+  GetUserPublicKey(user_id: UserId, reply: Subject(Result(String, String)))
 
   // Shutdown
   Shutdown

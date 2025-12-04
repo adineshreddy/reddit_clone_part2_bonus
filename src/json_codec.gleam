@@ -38,6 +38,22 @@ pub fn subreddit_to_json(subreddit: Subreddit) -> Json {
 // ========== Post JSON ==========
 
 pub fn post_to_json(post: Post) -> Json {
+  // Helper to convert Option(String) to JSON
+  let option_str_to_json = fn(opt: Option(String)) -> Json {
+    case opt {
+      Some(value) -> json.string(value)
+      None -> json.null()
+    }
+  }
+
+  // Helper to convert Option(Bool) to JSON
+  let option_bool_to_json = fn(opt: Option(Bool)) -> Json {
+    case opt {
+      Some(value) -> json.bool(value)
+      None -> json.null()
+    }
+  }
+
   json.object([
     #("id", json.string(post.id)),
     #("subreddit_id", json.string(post.subreddit_id)),
@@ -49,6 +65,8 @@ pub fn post_to_json(post: Post) -> Json {
     #("comments", json.array(post.comments, json.string)),
     #("created_at", json.int(post.created_at)),
     #("is_repost", json.bool(post.is_repost)),
+    #("signature", option_str_to_json(post.signature)),
+    #("signature_verified", option_bool_to_json(post.signature_verified)),
   ])
 }
 

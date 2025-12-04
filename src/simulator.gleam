@@ -197,7 +197,7 @@ fn create_users(
   |> list.map(fn(i) {
     let username = "user" <> int.to_string(i)
     let subject = process.new_subject()
-    process.send(engine, RegisterUser(username, subject))
+    process.send(engine, RegisterUser(username, None, subject))
 
     case process.receive(subject, 5000) {
       Ok(Ok(user)) -> Ok(user)

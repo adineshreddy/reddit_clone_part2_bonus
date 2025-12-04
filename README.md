@@ -10,6 +10,7 @@ A fully functional Reddit-like social media platform implemented using Gleam's a
 | Saaketh Balachendil | 86294284 |
 
 ## Demo video link: https://youtu.be/Ua3XxFmMgmM
+## Bonus Demo video link: https://youtu.be/twSEEid6qx8
 
 ## Table of Contents
 
@@ -1533,6 +1534,369 @@ Engine Actor (Main Coordinator)
 - Post creation: O(1)
 - Feed generation: O(M) where M = subscribed subreddits
 - Comment tree: O(D) where D = depth
+
+---
+
+## Bonus: Cryptographic Signatures
+
+### Overview
+
+This bonus implementation adds **RSA-2048 digital signature** support to the Reddit Clone, allowing users to cryptographically sign their posts and verify authenticity.
+
+### Features Implemented
+
+✅ **RSA-2048 Public Key Registration**
+- Users provide RSA-2048 public keys during registration
+- Public keys stored securely in user profiles
+- Optional field - existing functionality works without keys
+
+✅ **Digital Signature Support**
+- Posts can include RSA-2048 digital signatures
+- Signatures created client-side using private keys
+- Signatures stored with post content
+- Base64 encoding for safe HTTP transmission
+
+✅ **Automatic Signature Verification**
+- Server verifies signatures when posts are retrieved in feeds
+- Uses author's public key for verification
+- Returns `signature_verified: true/false` in feed responses
+- Verification happens server-side for security
+
+✅ **Public Key Retrieval API**
+- New endpoint: `GET /users/{user_id}/publickey`
+- Allows clients to retrieve user public keys
+- Returns PEM-formatted RSA public key
+- Used for independent signature verification
+
+### Implementation Details
+
+**Library:** `rsa_keys` v2.1.0 (Pure Gleam RSA implementation)
+**Algorithm:** RSA-2048 with SHA256 hashing
+**Key Format:** PEM (Privacy Enhanced Mail)
+**Signature Format:** Base64-encoded binary
+
+### New API Endpoints
+
+```
+POST /users
+  - Added: public_key parameter (optional)
+  - Stores RSA-2048 public key with user profile
+
+POST /subreddits/{subreddit_id}/posts
+  - Added: signature parameter (optional)
+  - Accepts base64-encoded RSA-2048 signature
+
+GET /users/{user_id}/feed
+  - Enhanced: Returns signature_verified field
+  - Server automatically verifies post signatures
+  - Uses author's public key for verification
+
+GET /users/{user_id}/publickey
+  - New endpoint for retrieving user public keys
+  - Returns PEM-formatted RSA-2048 public key
+```
+
+### Data Model Changes
+
+**User Type:**
+```gleam
+User(
+  id: UserId,
+  username: String,
+  karma: Int,
+  subscribed_subreddits: List(SubredditId),
+  is_online: Bool,
+  public_key: Option(String),  // NEW: RSA-2048 public key
+)
+```
+
+**Post Type:**
+```gleam
+Post(
+  id: PostId,
+  subreddit_id: SubredditId,
+  author_id: UserId,
+  title: String,
+  content: String,
+  upvotes: Int,
+  downvotes: Int,
+  comments: List(CommentId),
+  created_at: Int,
+  is_repost: Bool,
+  signature: Option(String),           // NEW: Digital signature
+  signature_verified: Option(Bool),    // NEW: Verification status
+)
+```
+
+### Demo Scripts
+
+#### Prerequisites
+
+Before running any demo:
+
+1. **Install dependencies:**
+```bash
+gleam deps download
+```
+
+2. **Build the project:**
+```bash
+gleam build
+```
+
+3. **Stop any existing server** (if you get "port already in use" error):
+```bash
+lsof -ti:8080 | xargs kill -9 2>/dev/null
+```
+
+#### Running the Demos
+
+**1. Automated Cryptographic Demo** (Recommended)
+```bash
+./demo_crypto.sh
+```
+
+**What it does:**
+- Step 1: RSA-2048 key pair generation using OpenSSL
+- Step 2: Server startup
+- Step 3: User registration with public key
+- Step 4: Subreddit creation
+- Step 5: Subreddit subscription
+- Step 6: Digital signature creation (client-side)
+- Step 7: Signed post creation
+- Step 8: Feed retrieval with automatic signature verification
+- Step 9: Public key retrieval via API
+
+**Expected output:**
+```
+✓✓✓ SIGNATURE VERIFIED SUCCESSFULLY! ✓✓✓
+The server automatically verified the RSA-2048 signature
+
+All Tests Passed Successfully!
+```
+
+**Troubleshooting:**
+- If you see "Address already in use", run: `lsof -ti:8080 | xargs kill -9`
+- If OpenSSL is not found, install it: `brew install openssl` (macOS)
+- The script automatically cleans up and stops the server when done
+
+---
+
+**2. REST API Communication Demo**
+```bash
+./demo_rest_logs.sh
+```
+
+**What it shows:**
+- Server-side HTTP request logging (`→ METHOD /path`)
+- Server-side HTTP response logging (`← ✓ STATUS`)
+- Client-side HTTP requests and responses
+- Real-time REST API communication
+- Proper HTTP methods and status codes
+
+**Expected output:**
+```
+[CLIENT] Sending: POST /users (username=demo_user)
+→ POST /users
+← ✓ 200
+[CLIENT] Response: {"success":true,"data":{...}}
+```
+
+**Troubleshooting:**
+- If server doesn't start, kill existing process: `lsof -ti:8080 | xargs kill -9`
+- Press Ctrl+C to stop the demo early if needed
+- Script automatically cleans up on exit
+
+---
+
+**3. Manual Testing**
+
+For step-by-step manual demonstration:
+
+**Start the server:**
+```bash
+gleam run -m server
+# Server starts on http://localhost:8080
+# Leave this terminal running
+```
+
+**In another terminal, generate keys:**
+```bash
+openssl genrsa -traditional -out private_key.pem 2048
+openssl rsa -in private_key.pem -RSAPublicKey_out -out public_key.pem
+```
+
+**Register with public key:**
+```bash
+curl -X POST http://localhost:8080/users \
+  -d "username=alice" \
+  -d "public_key=$(cat public_key.pem)"
+```
+
+**Sign content:**
+```bash
+SIGNATURE=$(gleam run -m sign "Your post content here" "$(cat private_key.pem)")
+echo $SIGNATURE
+```
+
+**Create a subreddit:**
+```bash
+curl -X POST http://localhost:8080/subreddits \
+  -d "user_id=user_alice" \
+  -d "name=crypto" \
+  -d "description=Test subreddit"
+```
+
+**Subscribe to subreddit:**
+```bash
+curl -X PUT http://localhost:8080/users/user_alice/subscriptions/r_crypto
+```
+
+**Create signed post:**
+```bash
+curl -X POST http://localhost:8080/subreddits/r_crypto/posts \
+  -d "user_id=user_alice" \
+  -d "title=Signed Post" \
+  -d "content=Your post content here" \
+  -d "signature=$SIGNATURE"
+```
+
+**Retrieve feed with verification:**
+```bash
+curl http://localhost:8080/users/user_alice/feed
+# Look for "signature_verified": true
+```
+
+**Get public key:**
+```bash
+curl http://localhost:8080/users/user_alice/publickey
+```
+
+**Stop the server:**
+```bash
+# In the server terminal, press Ctrl+C
+# Or from another terminal:
+lsof -ti:8080 | xargs kill -9
+```
+
+### Common Issues and Solutions
+
+| Issue | Solution |
+|-------|----------|
+| "Address already in use" | Run: `lsof -ti:8080 \| xargs kill -9` |
+| "OpenSSL not found" | Install: `brew install openssl` (macOS) or `apt-get install openssl` (Linux) |
+| "gleam: command not found" | Install Gleam: https://gleam.run/getting-started/installing/ |
+| Demo script fails at Step 6 | Ensure OpenSSL is installed and key files exist |
+| Signature verification fails | Make sure you're signing the exact content (no extra spaces/newlines) |
+| Port 8080 already used | Change port: `gleam run -m server 8081` |
+
+### Security Considerations
+
+**Client-Side Signing:**
+- Private keys never leave client devices
+- Signing happens locally before transmission
+- Follows best practices for key management
+
+**Server-Side Verification:**
+- Signatures verified using stored public keys
+- Verification status included in responses
+- Invalid signatures marked as `signature_verified: false`
+
+**Key Management:**
+- Public keys stored in plain text (as per standard practice)
+- Private keys managed by clients (never transmitted)
+- PEM format for interoperability
+
+### Example Response with Verification
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "post_1",
+      "subreddit_id": "r_crypto",
+      "author_id": "user_alice",
+      "title": "Demo: Cryptographic Signature",
+      "content": "This is a cryptographically signed post",
+      "upvotes": 0,
+      "downvotes": 0,
+      "comments": [],
+      "created_at": 1764815358157928583,
+      "is_repost": false,
+      "signature": "NAvuxJIJhvaoljKxKDSsWlJN/KlYChSGBmRIH0FsJIr1...",
+      "signature_verified": true
+    }
+  ]
+}
+```
+
+### Technical Implementation
+
+**Signature Creation (Client):**
+```gleam
+// Sign module: src/sign.gleam
+let message = bit_array.from_string(content)
+let signature = rsa_keys.sign_message_with_pem_string(
+  message: message,
+  private_key_pem: private_key,
+)
+let signature_b64 = bit_array.base64_encode(signature, False)
+```
+
+**Signature Verification (Server):**
+```gleam
+// Engine: src/engine.gleam get_feed()
+let data_bits = bit_array.from_string(post.content)
+case bit_array.base64_decode(signature) {
+  Ok(sig_bits) -> {
+    case rsa_keys.verify_message_with_pem_string(
+      message: data_bits,
+      signature: sig_bits,
+      public_key_pem_string: public_key,
+    ) {
+      Ok(True) -> Post(..post, signature_verified: Some(True))
+      _ -> Post(..post, signature_verified: Some(False))
+    }
+  }
+}
+```
+
+### Files Added/Modified
+
+**New Files:**
+- `src/sign.gleam` - Signature creation utility
+- `demo_crypto.sh` - Automated cryptographic demo
+- `demo_rest_logs.sh` - REST API communication demo
+
+**Modified Files:**
+- `src/types.gleam` - Added public_key, signature, signature_verified fields
+- `src/engine.gleam` - Signature verification in get_feed()
+- `src/api_server.gleam` - New endpoint, enhanced logging
+- `src/json_codec.gleam` - JSON encoding for new fields
+- `gleam.toml` / `manifest.toml` - Added rsa_keys dependency
+
+### Testing Results
+
+```bash
+$ ./demo_crypto.sh
+
+All Tests Passed Successfully!
+
+Demonstrated Features:
+  ✓ RSA-2048 key pair generation
+  ✓ User registration with public key
+  ✓ Digital signature creation (client-side)
+  ✓ Signed post creation
+  ✓ Automatic signature verification (server-side)
+  ✓ Public key retrieval API
+
+Bonus Requirements Satisfied:
+  ✓ Users provide RSA-2048 public keys upon registration
+  ✓ Posts include digital signatures
+  ✓ API endpoint to retrieve user public keys
+  ✓ Signatures verified when posts are downloaded
+```
 
 ---
 

@@ -90,7 +90,7 @@ fn simulate_user(
   // 1. Register user
   io.println("[REG] " <> username <> " registering...")
   let reply_reg = process.new_subject()
-  process.send(engine, RegisterUser(username, reply_reg))
+  process.send(engine, RegisterUser(username, None, reply_reg))
 
   // Get the actual user_id from registration response
   let user_id_str = case process.receive_forever(reply_reg) {
@@ -285,13 +285,21 @@ fn perform_activities_loop(
               )
               process.send(
                 engine,
-                CreatePost(user_id, subreddit, title, content, False, reply),
+                CreatePost(
+                  user_id,
+                  subreddit,
+                  title,
+                  content,
+                  False,
+                  None,
+                  reply,
+                ),
               )
               // Wait for response with longer timeout (engine is busy)
               case process.receive(reply, 2000) {
-                Ok(Ok(post)) -> {
-                  io.println("[SUCCESS] Created post " <> post.id)
-                  [post.id, ..created_posts]
+                Ok(Ok(_post)) -> {
+                  io.println("[SUCCESS] Created post")
+                  ["post", ..created_posts]
                 }
                 Ok(Error(err)) -> {
                   io.println("[ERROR] Post creation failed: " <> err)
@@ -468,7 +476,7 @@ pub fn run_scalable_simulation(
   // Register admin user
   io.println("\n1. Registering admin user...")
   let admin_reply = process.new_subject()
-  process.send(engine_subject, RegisterUser("admin", admin_reply))
+  process.send(engine_subject, RegisterUser("admin", None, admin_reply))
   let admin_user = process.receive_forever(admin_reply)
   let admin_id = case admin_user {
     Ok(user) -> {

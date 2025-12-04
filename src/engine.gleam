@@ -1,3 +1,4 @@
+import gleam/bit_array
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -6,14 +7,15 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/string
+import rsa_keys
 import types.{
   type Comment, type DirectMessage, type EngineMessage, type EngineState,
   type EngineStats, type Post, type Subreddit, type User, type UserMessage,
   Comment, CreateComment, CreatePost, CreateSubreddit, DirectMessage,
   EngineState, GetDirectMessages, GetFeed, GetStats, GetSubredditMemberCount,
-  GetUserKarma, JoinSubreddit, LeaveSubreddit, RegisterUser, SearchSubreddits,
-  SearchUsers, SendDirectMessage, SetUserOffline, SetUserOnline, Shutdown,
-  Subreddit, User, VoteComment, VotePost,
+  GetUserKarma, GetUserPublicKey, JoinSubreddit, LeaveSubreddit, RegisterUser,
+  SearchSubreddits, SearchUsers, SendDirectMessage, SetUserOffline,
+  SetUserOnline, Shutdown, Subreddit, User, VoteComment, VotePost,
 }
 
 pub fn start() -> Result(
@@ -43,8 +45,8 @@ fn handle_message(
   message: EngineMessage,
 ) -> actor.Next(EngineState, EngineMessage) {
   case message {
-    RegisterUser(username, reply) -> {
-      let result = register_user(state, username)
+    RegisterUser(username, public_key, reply) -> {
+      let result = register_user(state, username, public_key)
       case result {
         Ok(#(user, new_state)) -> {
           process.send(reply, Ok(user))
@@ -99,9 +101,25 @@ fn handle_message(
       }
     }
 
-    CreatePost(user_id, subreddit_id, title, content, is_repost, reply) -> {
+    CreatePost(
+      user_id,
+      subreddit_id,
+      title,
+      content,
+      is_repost,
+      signature,
+      reply,
+    ) -> {
       let result =
-        create_post(state, user_id, subreddit_id, title, content, is_repost)
+        create_post(
+          state,
+          user_id,
+          subreddit_id,
+          title,
+          content,
+          is_repost,
+          signature,
+        )
       case result {
         Ok(#(post, new_state)) -> {
           process.send(reply, Ok(post))
@@ -228,6 +246,12 @@ fn handle_message(
       actor.continue(state)
     }
 
+    GetUserPublicKey(user_id, reply) -> {
+      let result = get_user_public_key(state, user_id)
+      process.send(reply, result)
+      actor.continue(state)
+    }
+
     Shutdown -> {
       io.println("Engine shutting down...")
       actor.stop()
@@ -240,6 +264,7 @@ fn handle_message(
 fn register_user(
   state: EngineState,
   username: String,
+  public_key: Option(String),
 ) -> Result(#(User, EngineState), String) {
   let user_id = generate_user_id(username)
 
@@ -253,6 +278,7 @@ fn register_user(
           karma: 0,
           subscribed_subreddits: [],
           is_online: False,
+          public_key: public_key,
         )
 
       let new_state =
@@ -320,13 +346,18 @@ fn join_subreddit(
     dict.get(state.subreddits, subreddit_id)
   {
     Ok(user), Ok(subreddit) -> {
-      // Check if already a member
-      case list.contains(subreddit.members, user_id) {
-        True -> Error("Already a member")
+      // Check if already subscribed
+      case list.contains(user.subscribed_subreddits, subreddit_id) {
+        True -> Error("Already subscribed")
         False -> {
-          // Add user to subreddit members
-          let updated_subreddit =
-            Subreddit(..subreddit, members: [user_id, ..subreddit.members])
+          // Add user to subreddit members (if not already there)
+          let updated_subreddit = case
+            list.contains(subreddit.members, user_id)
+          {
+            True -> subreddit
+            False ->
+              Subreddit(..subreddit, members: [user_id, ..subreddit.members])
+          }
 
           // Add subreddit to user's subscriptions
           let updated_user =
@@ -406,6 +437,7 @@ fn create_post(
   title: String,
   content: String,
   is_repost: Bool,
+  signature: Option(String),
 ) -> Result(#(Post, EngineState), String) {
   case
     dict.get(state.users, user_id),
@@ -427,6 +459,8 @@ fn create_post(
           comments: [],
           created_at: timestamp,
           is_repost: is_repost,
+          signature: signature,
+          signature_verified: None,
         )
 
       let updated_subreddit =
@@ -625,9 +659,63 @@ fn get_feed(state: EngineState, user_id: String) -> Result(List(Post), String) {
           }
         })
 
+      // Verify signatures for posts that have them
+      let verified_posts =
+        list.map(posts, fn(post) {
+          case post.signature {
+            None -> post
+            Some(signature) -> {
+              // Get author's public key
+              case dict.get(state.users, post.author_id) {
+                Ok(author) ->
+                  case author.public_key {
+                    None -> post
+                    Some(public_key) -> {
+                      // Create data to verify: just content (matching sign.gleam)
+                      let data_to_verify = post.content
+                      let data_bits = bit_array.from_string(data_to_verify)
+
+                      // Decode base64 signature
+                      case bit_array.base64_decode(signature) {
+                        Ok(sig_bits) -> {
+                          // Verify the signature
+                          case
+                            rsa_keys.verify_message_with_pem_string(
+                              message: data_bits,
+                              signature: sig_bits,
+                              public_key_pem_string: public_key,
+                            )
+                          {
+                            Ok(True) ->
+                              types.Post(..post, signature_verified: Some(True))
+                            Ok(False) ->
+                              types.Post(
+                                ..post,
+                                signature_verified: Some(False),
+                              )
+                            Error(_) ->
+                              types.Post(
+                                ..post,
+                                signature_verified: Some(False),
+                              )
+                          }
+                        }
+                        Error(_) ->
+                          types.Post(..post, signature_verified: Some(False))
+                      }
+                    }
+                  }
+                Error(_) -> post
+              }
+            }
+          }
+        })
+
       // Sort by created_at (newest first)
       let sorted_posts =
-        list.sort(posts, fn(a, b) { int.compare(b.created_at, a.created_at) })
+        list.sort(verified_posts, fn(a, b) {
+          int.compare(b.created_at, a.created_at)
+        })
 
       Ok(sorted_posts)
     }
@@ -804,6 +892,20 @@ fn get_subreddit_member_count(
   case dict.get(state.subreddits, subreddit_id) {
     Ok(subreddit) -> Ok(list.length(subreddit.members))
     Error(_) -> Error("Subreddit not found")
+  }
+}
+
+fn get_user_public_key(
+  state: EngineState,
+  user_id: String,
+) -> Result(String, String) {
+  case dict.get(state.users, user_id) {
+    Ok(user) ->
+      case user.public_key {
+        Some(key) -> Ok(key)
+        None -> Error("User has no public key")
+      }
+    Error(_) -> Error("User not found")
   }
 }
 

@@ -1,6 +1,6 @@
 // REST API Server for Reddit Clone using Wisp
 import gleam/erlang/process.{type Subject}
-import gleam/http.{Get, Post}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/int
 import gleam/io
 import gleam/json
@@ -12,14 +12,25 @@ import mist
 import types.{
   type EngineMessage, CreateComment, CreatePost, CreateSubreddit,
   GetDirectMessages, GetFeed, GetStats, GetSubredditMemberCount, GetUserKarma,
-  JoinSubreddit, LeaveSubreddit, RegisterUser, SearchSubreddits, SearchUsers,
-  SendDirectMessage, VoteComment, VotePost,
+  GetUserPublicKey, JoinSubreddit, LeaveSubreddit, RegisterUser,
+  SearchSubreddits, SearchUsers, SendDirectMessage, VoteComment, VotePost,
 }
 import wisp.{type Request, type Response}
 import wisp/wisp_mist
 
 pub type Context {
   Context(engine: Subject(EngineMessage))
+}
+
+// Helper to convert HTTP method to string
+fn http_method_to_string(method: Method) -> String {
+  case method {
+    Get -> "GET"
+    Post -> "POST"
+    Put -> "PUT"
+    Delete -> "DELETE"
+    _ -> "OTHER"
+  }
 }
 
 // Start the HTTP server on specified port
@@ -70,6 +81,18 @@ fn handle_request(req: Request, context: Context) -> Response {
   use <- wisp.rescue_crashes
   use req <- wisp.handle_head(req)
 
+  // Log incoming request
+  let path =
+    "/"
+    <> list.fold(wisp.path_segments(req), "", fn(acc, segment) {
+      case acc {
+        "" -> segment
+        _ -> acc <> "/" <> segment
+      }
+    })
+  io.println("")
+  io.println("→ " <> http_method_to_string(req.method) <> " " <> path)
+
   case wisp.path_segments(req) {
     // Health check
     ["health"] -> handle_health(req)
@@ -100,6 +123,10 @@ fn handle_request(req: Request, context: Context) -> Response {
 
     // Get user feed: GET /users/{user_id}/feed
     ["users", user_id, "feed"] -> handle_get_feed(req, context, user_id)
+
+    // Get user public key: GET /users/{user_id}/publickey
+    ["users", user_id, "publickey"] ->
+      handle_get_public_key(req, context, user_id)
 
     // Direct messages: POST /dms or GET /users/{user_id}/dms
     ["dms"] -> handle_send_dm(req, context)
@@ -147,8 +174,16 @@ fn handle_users(req: Request, context: Context) -> Response {
 
       case list.key_find(form_data.values, "username") {
         Ok(username) -> {
+          let public_key = case list.key_find(form_data.values, "public_key") {
+            Ok(pk) -> Some(pk)
+            Error(_) -> None
+          }
+
           let reply = process.new_subject()
-          process.send(context.engine, RegisterUser(username, reply))
+          process.send(
+            context.engine,
+            RegisterUser(username, public_key, reply),
+          )
 
           case process.receive(reply, 5000) {
             Ok(Ok(user)) ->
@@ -276,10 +311,23 @@ fn handle_posts(
             |> result.map(fn(v) { v == "true" })
             |> result.unwrap(False)
 
+          let signature = case list.key_find(form_data.values, "signature") {
+            Ok(sig) -> Some(sig)
+            Error(_) -> None
+          }
+
           let reply = process.new_subject()
           process.send(
             context.engine,
-            CreatePost(user_id, subreddit_id, title, content, is_repost, reply),
+            CreatePost(
+              user_id,
+              subreddit_id,
+              title,
+              content,
+              is_repost,
+              signature,
+              reply,
+            ),
           )
 
           case process.receive(reply, 5000) {
@@ -437,6 +485,32 @@ fn handle_get_feed(req: Request, context: Context, user_id: String) -> Response 
         Ok(Ok(posts)) ->
           json_codec.list_to_json(posts, json_codec.post_to_json)
           |> json_codec.success_response
+          |> json_response(200)
+        Ok(Error(err)) ->
+          json_codec.error_response(err)
+          |> json_response(400)
+        Error(_) ->
+          json_codec.error_response("Request timeout")
+          |> json_response(500)
+      }
+    }
+    _ -> wisp.method_not_allowed([Get])
+  }
+}
+
+fn handle_get_public_key(
+  req: Request,
+  context: Context,
+  user_id: String,
+) -> Response {
+  case req.method {
+    Get -> {
+      let reply = process.new_subject()
+      process.send(context.engine, GetUserPublicKey(user_id, reply))
+
+      case process.receive(reply, 5000) {
+        Ok(Ok(public_key)) ->
+          json_codec.success_response(json.string(public_key))
           |> json_response(200)
         Ok(Error(err)) ->
           json_codec.error_response(err)
@@ -707,6 +781,13 @@ fn handle_comment_reply(
 // ========== Helper Functions ==========
 
 fn json_response(body: json.Json, status: Int) -> Response {
+  // Log response status
+  let status_symbol = case status >= 200 && status < 300 {
+    True -> "✓"
+    False -> "✗"
+  }
+  io.println("← " <> status_symbol <> " " <> int.to_string(status))
+
   wisp.response(status)
   |> wisp.set_header("content-type", "application/json")
   |> wisp.set_body(wisp.Text(json.to_string(body)))

@@ -4,3 +4,11 @@
 erl_crash.dump
 *.py
 generate_report.py
+
+# Exclude extra markdown files (keep only README.md)
+CHECKLIST.md
+CRYPTO_GUIDE.md
+CRYPTO_IMPLEMENTATION.md
+DEMO_STEPS.md
+IMPLEMENTATION_SUMMARY.md
+QUICK_REFERENCE.md
